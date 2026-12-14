@@ -105,7 +105,9 @@ private func utt(_ id: String, _ start: Double, _ end: Double, _ label: String, 
 }
 
 @MainActor @Test func topicFillsTheTitleUntilTheUserNamesTheRecording() throws {
-    var r = Recording(id: "rec-1", startedAt: "2026-11-02T13:49:33+08:00", duration: 60, title: nil,
+    let calendar = Calendar(identifier: .gregorian)
+    let start = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: 13, minute: 49, second: 33)))
+    var r = Recording(id: "rec-1", startedAt: ISO8601.local(start), duration: 60, title: nil,
                       status: .done, progress: nil, error: nil, audioPath: "/x", topic: "X 方案的上线计划")
     #expect(Format.sidebarTitle(r) == "X 方案的上线计划")
     #expect(Format.title(r) == "X 方案的上线计划")
