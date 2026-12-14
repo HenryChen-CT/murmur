@@ -1,0 +1,14 @@
+build/
+.build/
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+.env*
+*.sqlite*
+*.wav
+*.m4a
+*.onnx
+config.json
+*.icns
