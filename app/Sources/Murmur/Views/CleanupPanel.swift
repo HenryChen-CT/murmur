@@ -145,11 +145,37 @@ struct CleanupPanel: View {
             } else {
                 VStack(spacing: 0) {
                     if recording.cleanupStale { staleBanner }
+                    actionBar
+                    Divider()
                     CleanupTextView(blocks: blocks)
                 }
             }
         }
         .task(id: "\(recording.id)-\(model.revision)-\(running)") { load() }
+    }
+
+    private var actionBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                model.cleanup(recording)
+            } label: {
+                Label("重新整理", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .help("用 \(model.config.cleanupProvider.label) 重新整理这条录音")
+            Spacer(minLength: 0)
+            Button {
+                model.openCleanup(recording)
+            } label: {
+                Label("打开文件", systemImage: "arrow.up.right.square")
+            }
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .help("用默认编辑器打开整理稿 Markdown")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 
     /// 重新识别过、或手动改过文字之后，整理稿还是基于旧文字

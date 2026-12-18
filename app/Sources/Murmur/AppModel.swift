@@ -410,6 +410,12 @@ final class AppModel {
         try? config.save()
     }
 
+    /// 设置里开关「参考本机 memlog 术语表」
+    func setUseMemlogGlossary(_ on: Bool) {
+        config.useMemlogGlossary = on
+        try? config.save()
+    }
+
     /// 用大模型整理：只在用户点了才发，第一次先说明文字会发给谁（云端）。选 DeepSeek 但没 key 时提示去设置。
     func cleanup(_ r: Recording) {
         guard !runner.cleaning.contains(r.id) else { return }

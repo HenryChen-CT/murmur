@@ -46,13 +46,14 @@ struct JobProgress: Equatable, Sendable {
     var total: Int?
 
     var fraction: Double? {
+        if stage == "glossary" { return 0.08 }
         if stage == "summary" { return 0.95 }
         guard let n, let total, total > 0 else { return nil }
         // 转写约占 70%，对齐 25%，其余 5%
         switch stage {
         case "transcribe": return 0.05 + 0.7 * Double(n) / Double(total)
         case "align": return 0.75 + 0.25 * Double(n) / Double(total)
-        case "tidy": return 0.9 * Double(n) / Double(total)
+        case "tidy": return 0.1 + 0.8 * Double(n) / Double(total)
         default: return nil
         }
     }
@@ -72,7 +73,7 @@ struct JobProgress: Equatable, Sendable {
 
     var text: String {
         let names = ["upload": "上传到云端", "cloud": "云端转写中", "prepare": "准备音频", "speakers": "识别说话人", "transcribe": "转写中", "align": "对齐中",
-                     "voices": "比对声音", "attribute": "整理中", "done": "完成", "tidy": "大模型整理中",
+                     "voices": "比对声音", "attribute": "整理中", "done": "完成", "glossary": "提取术语中", "tidy": "大模型整理中",
                      "summary": "大模型写纪要",
                      "waiting": "等上一次转写结束", "queued": "排队等待转写"]
         let name = names[stage] ?? stage

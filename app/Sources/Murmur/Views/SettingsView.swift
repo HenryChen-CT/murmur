@@ -91,6 +91,12 @@ struct SettingsView: View {
                     Text("key 保存在 macOS 钥匙串（服务名 Murmur-DeepSeek），在 platform.deepseek.com 申请。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if AppConfig.hasMemlog() {
+                    Toggle("参考本机 memlog 术语表", isOn: Binding(
+                        get: { model.config.useMemlogGlossary }, set: { model.setUseMemlogGlossary($0) }))
+                    Text("整理前从本机 memlog 提取常用术语与同事名字，帮大模型纠正同音错词。只传词条，不传聊天原文。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section("转写") {
                 Toggle("录完自动转写", isOn: Binding(

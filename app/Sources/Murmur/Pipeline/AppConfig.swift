@@ -114,6 +114,33 @@ struct AppConfig {
         set { raw["cleanup_provider"] = newValue.rawValue }
     }
 
+    /// 整理时是否参考本机 memlog 术语表（默认开；没装 memlog 时自动忽略）
+    var useMemlogGlossary: Bool {
+        get { raw["use_memlog_glossary"] as? Bool ?? true }
+        set { raw["use_memlog_glossary"] = newValue }
+    }
+
+    /// 探测本机是否装了 memlog（和 pipeline/murmur/cleanup.py 保持一致）
+    static func hasMemlog() -> Bool {
+        let fm = FileManager.default
+        if let path = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in path.split(separator: ":") {
+                if fm.isExecutableFile(atPath: "\(dir)/memlog") { return true }
+            }
+        }
+        let plist = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/com.memlog.daemon.plist")
+        if let data = try? Data(contentsOf: plist),
+           let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+           let argv = dict["ProgramArguments"] as? [String], let bin = argv.first,
+           fm.isExecutableFile(atPath: bin) {
+            return true
+        }
+        for p in ["~/.local/bin/memlog", "/opt/homebrew/bin/memlog", "/usr/local/bin/memlog"] {
+            if fm.isExecutableFile(atPath: (p as NSString).expandingTildeInPath) { return true }
+        }
+        return false
+    }
+
     /// 每个模型各确认一次「文字会发给它」：确认过 Claude 不代表同意发给 DeepSeek
     func cleanupConfirmed(for p: CleanupProvider) -> Bool {
         p == .claude ? cleanupConfirmed : raw["cleanup_confirmed_\(p.rawValue)"] as? Bool ?? false

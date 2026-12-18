@@ -24,6 +24,8 @@ class FakeLLM:
 
     def __call__(self, system, user):
         self.calls.append((system, user))
+        if "术语预扫描" in system:
+            return "1. 主题：X 方案\n2. 术语：Catalog, SLA\n3. 错词：无"
         if "纪要" in system:
             return "主题：X 方案的上线计划\n\n## 一句话概括\n\n讨论了 X。\n\n## 待办\n\n无"
         return "**[00:00:00] Alex**：整理后的一段。"
@@ -47,7 +49,8 @@ def test_chunks_split_on_line_boundaries_within_the_limit():
     assert cleanup.chunk([], max_chars=50) == []
 
 
-def test_clean_up_writes_summary_then_cleaned_text_and_reports_progress(murmur_home):
+def test_clean_up_writes_summary_then_cleaned_text_and_reports_progress(murmur_home, monkeypatch):
+    monkeypatch.setattr(cleanup, "fetch_memlog_glossary", lambda *a, **k: None)
     db = store.connect()
     seed(db, n=6, chars=100)
     llm, seen = FakeLLM(), []
@@ -57,20 +60,42 @@ def test_clean_up_writes_summary_then_cleaned_text_and_reports_progress(murmur_h
     assert text.startswith("# 11月2日 13:49 的对话（整理稿）\n")
     assert "Claude 整理，可能有误" in text and "2026-11-02 13.49.33.md" in text
     assert text.index("## 一句话概括") < text.index("## 全文") < text.index("整理后的一段")
-    assert len(llm.calls) == 4                           # 6 句每段 2 句（250 字）→ 3 段 + 1 次纪要
-    assert [x.get("stage") for x in seen] == ["tidy", "tidy", "tidy", "summary", "done"]
-    assert seen[1] == {"stage": "tidy", "n": 2, "total": 3}
+    assert len(llm.calls) == 5                           # 1 次术语预扫描 + 3 段（每段 2 句）+ 1 次纪要
+    assert [x.get("stage") for x in seen] == ["glossary", "tidy", "tidy", "tidy", "summary", "done"]
+    assert seen[2] == {"stage": "tidy", "n": 2, "total": 3}
     assert seen[-1]["file"] == str(f)
 
 
-def test_later_chunks_see_the_tail_of_the_previous_one_for_context(murmur_home):
+def test_later_chunks_see_the_tail_of_the_previous_one_for_context(murmur_home, monkeypatch):
+    monkeypatch.setattr(cleanup, "fetch_memlog_glossary", lambda *a, **k: None)
     db = store.connect()
     seed(db, n=4, chars=100)
     llm = FakeLLM()
     cleanup.run(REC, llm=llm, emit=[].append, max_chars=250)
-    second = llm.calls[1][1]
-    assert "前文最后几句" in second and "第1句" in second and "不要重复整理" in second
-    assert "前文最后几句" not in llm.calls[0][1]
+    first_tidy = llm.calls[1][1]
+    second_tidy = llm.calls[2][1]
+    assert "本场词表与纠错参考" in first_tidy and "Catalog" in first_tidy
+    assert "前文最后几句" in second_tidy and "第1句" in second_tidy and "不要重复整理" in second_tidy
+    assert "前文最后几句" not in first_tidy
+
+
+def test_memlog_glossary_hints_are_passed_into_glossary_pass_and_noted(murmur_home, monkeypatch):
+    monkeypatch.setattr(cleanup, "fetch_memlog_glossary",
+                        lambda *a, **k: {"terms": ["GraphQL", "Catalog"], "people": ["Alex"]})
+    db = store.connect()
+    seed(db, n=2, chars=20)
+    llm = FakeLLM()
+    f = cleanup.run(REC, llm=llm, emit=[].append)
+    assert "GraphQL, Catalog" in llm.calls[0][1]
+    assert "Alex" in llm.calls[0][1]
+    assert "已参考本机 memlog 术语表" in f.read_text()
+
+
+def test_memlog_glossary_can_be_disabled_via_config(murmur_home, monkeypatch):
+    called = []
+    monkeypatch.setattr(cleanup, "find_memlog_bin", lambda *a, **k: called.append(1) or "/bin/memlog")
+    assert cleanup.fetch_memlog_glossary("hello", config={"use_memlog_glossary": False}) is None
+    assert called == []
 
 
 def test_failure_is_reported_and_nothing_is_written(murmur_home):
