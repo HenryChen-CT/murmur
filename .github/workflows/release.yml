@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.2.0; defaults to VERSION file)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve version
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+          else
+            RAW="${{ inputs.version }}"
+            if [ -z "$RAW" ]; then
+              RAW="$(tr -d ' \t\r\n' < VERSION)"
+            fi
+            VERSION="${RAW#v}"
+            TAG="v${VERSION}"
+          fi
+          RUNTIME_VERSION="$(sed -n 's/^RUNTIME_VERSION = \([0-9][0-9]*\).*/\1/p' scripts/setup.py | head -n 1)"
+          RUNTIME_VERSION="${RUNTIME_VERSION:-1}"
+          MIN_MACOS="$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' app/Resources/Info.plist)"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "runtime_version=${RUNTIME_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "min_macos=${MIN_MACOS}" >> "$GITHUB_OUTPUT"
+
+      - name: Run tests
+        run: |
+          python -m pip install numpy pytest
+          python -m pytest -q pipeline/tests
+          swift test --package-path app
+
+      - name: Build and package Murmur.app
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          RUNTIME_VERSION: ${{ steps.meta.outputs.runtime_version }}
+          MIN_MACOS: ${{ steps.meta.outputs.min_macos }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          scripts/build-app.sh --version "$VERSION"
+          codesign --verify --strict build/Murmur.app
+          mkdir -p dist
+          ASSET="Murmur-${VERSION}-arm64.app.zip"
+          ditto -c -k --sequesterRsrc --keepParent build/Murmur.app "dist/${ASSET}"
+          (cd dist && shasum -a 256 "${ASSET}" > SHA256SUMS.txt)
+          SHA256="$(awk '{print $1}' dist/SHA256SUMS.txt)"
+          python3 - <<'PY' "dist/update-meta.json" "$VERSION" "$MIN_MACOS" "$RUNTIME_VERSION" "$ASSET" "$SHA256" "https://github.com/${REPO}/releases/tag/${TAG}"
+          import json, sys
+          out, version, min_macos, runtime_version, asset, sha256, notes_url = sys.argv[1:]
+          meta = {
+              "version": version,
+              "min_macos": min_macos,
+              "runtime_version": int(runtime_version),
+              "asset_name": asset,
+              "sha256": sha256,
+              "release_notes_url": notes_url,
+          }
+          with open(out, "w", encoding="utf-8") as f:
+              json.dump(meta, f, indent=2)
+              f.write("\n")
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/Murmur-${VERSION}-arm64.app.zip" \
+              "dist/SHA256SUMS.txt" \
+              "dist/update-meta.json" \
+              --clobber
+          else
+            gh release create "$TAG" \
+              "dist/Murmur-${VERSION}-arm64.app.zip" \
+              "dist/SHA256SUMS.txt" \
+              "dist/update-meta.json" \
+              --title "Murmur ${VERSION}" \
+              --generate-notes
+          fi

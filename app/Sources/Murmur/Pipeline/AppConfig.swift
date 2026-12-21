@@ -120,6 +120,11 @@ struct AppConfig {
         set { raw["use_memlog_glossary"] = newValue }
     }
 
+    /// setup.py 安装外部 Python 运行时时写入的版本号（旧安装无此键，默认 1）
+    var installedRuntimeVersion: Int {
+        raw["runtime_version"] as? Int ?? 1
+    }
+
     /// 探测本机是否装了 memlog（和 pipeline/murmur/cleanup.py 保持一致）
     static func hasMemlog() -> Bool {
         let fm = FileManager.default

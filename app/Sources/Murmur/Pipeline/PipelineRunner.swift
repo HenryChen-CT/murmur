@@ -121,7 +121,7 @@ final class PipelineRunner {
     /// 正在用 Claude 整理的录音（手动点的，和转写队列互不排队）
     private(set) var cleaning: Set<String> = []
 
-    var isBusy: Bool { current != nil || !queue.isEmpty || !cleaning.isEmpty }
+    var isBusy: Bool { current != nil || !queue.isEmpty || !cleaning.isEmpty || !running.isEmpty }
 
     /// vad：用这个灵敏度重新转写（界面「重新转写」）；nil = 按录音设备 / 上次选的
     /// chunk：识别更细时长段切到多少秒；0 = 改回标准；nil = 沿用这条录音上次的选择

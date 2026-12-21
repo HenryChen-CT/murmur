@@ -126,6 +126,7 @@ struct SettingsView: View {
                 Button("在访达中显示") { model.revealDataFolder() }
                 Text("文件保存在本机。云端转写发送音频，AI 整理发送文字。").font(.caption).foregroundStyle(.secondary)
             }
+            updateSection
         }
         .formStyle(.grouped)
         .frame(width: 480)
@@ -155,5 +156,124 @@ struct SettingsView: View {
             loginError = "设置失败：\(error.localizedDescription)（需要把 Murmur 放进「应用程序」文件夹）"
         }
         loginItem = SMAppService.mainApp.status == .enabled
+    }
+
+    @ViewBuilder
+    private var updateSection: some View {
+        let updater = model.updater
+        Section("更新") {
+            LabeledContent("当前版本") {
+                HStack(spacing: 8) {
+                    Text("v\(updater.currentVersion)").foregroundStyle(.secondary)
+                    Button("检查更新") { Task { await updater.checkForUpdates() } }
+                        .disabled(updater.isInProgress)
+                }
+            }
+
+            if updater.runtimeUpgradeNeeded {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("外部 Python 运行时需要补齐依赖", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.medium)).foregroundStyle(.orange)
+                    Text("新版要求运行时版本 v\(updater.currentRuntimeVersion)（当前已安装 v\(model.config.installedRuntimeVersion)）。请退出 Murmur 后按项目安装说明补齐运行时（源码安装可运行 scripts/setup.py；不会删除录音与配置）。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("打开安装说明") {
+                        NSWorkspace.shared.open(URL(string: "https://github.com/HenryChen-CT/murmur/blob/main/AGENT_INSTALL.md")!)
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+            }
+
+            if let notice = updater.postUpdateNotice {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Label("已从 v\(notice.previousVersion) 更新到 v\(notice.newVersion)", systemImage: "checkmark.circle.fill")
+                            .font(.callout.weight(.medium)).foregroundStyle(.green)
+                        Spacer()
+                        Button("知道了") { updater.dismissPostUpdateNotice() }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                    Text("旧版备份保存在：\(notice.backupPath)")
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    if notice.sourceCheckoutDetected {
+                        Text("提示：本机仍保留有源码目录，如后续用源码重编请先 git pull，以免把刚更新的新版覆盖回去。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            switch updater.state {
+            case .idle:
+                Text("点击「检查更新」从 GitHub Releases 检查最新版本。不会触碰录音、配置与外部 Python 环境。")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .checking:
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在检查最新版本…").font(.caption).foregroundStyle(.secondary)
+                }
+            case .upToDate(let current):
+                Text("当前 v\(current) 已是最新版本。").font(.caption).foregroundStyle(.secondary)
+            case .available(let update):
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("发现新版本 v\(update.version)").font(.callout.weight(.medium))
+                        Spacer()
+                        Button("查看发布页") { NSWorkspace.shared.open(update.releaseUrl) }
+                            .buttonStyle(.link).font(.caption)
+                        Button("一键更新") { Task { await updater.startUpdate(update) } }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                    }
+                    if !update.releaseNotes.isEmpty {
+                        Text(update.releaseNotes.prefix(320))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            case .blockedByHardCheck(let update, let blocks):
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("暂时无法更新到 v\(update.version)", systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout.weight(.medium)).foregroundStyle(.orange)
+                    ForEach(blocks.indices, id: \.self) { i in
+                        Text("• \(blocks[i].message)").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            case .blockedByModifications(let update, let report):
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("检测到本地改动，已暂停自动覆盖", systemImage: "exclamationmark.shield.fill")
+                        .font(.callout.weight(.medium)).foregroundStyle(.orange)
+                    ForEach(report.modifications) { mod in
+                        Text("• \(mod.summary)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text("若继续更新，当前版本会先完整备份到：\(report.backupURL.path)")
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        Button("备份旧版后强行更新") {
+                            Task { await updater.startUpdate(update, forceAfterBackup: true) }
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        Button("查看发布页") { NSWorkspace.shared.open(update.releaseUrl) }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                }
+            case .downloading(_, let progress):
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text(progress).font(.caption).foregroundStyle(.secondary)
+                }
+            case .installing(let update):
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在备份旧版并替换为 v\(update.version)，即将重启…")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            case .failed(let msg):
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(msg).font(.caption).foregroundStyle(.red)
+                    Button("前往 GitHub Releases 页面") {
+                        NSWorkspace.shared.open(UpdateChecker.releasesPageURL)
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+            }
+        }
     }
 }
