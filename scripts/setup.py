@@ -9,6 +9,7 @@ import subprocess
 import tarfile
 import tempfile
 
+RUNTIME_VERSION = 1
 BASE = 'https://github.com/k2-fsa/sherpa-onnx/releases/download/'
 SEG = 'sherpa-onnx-pyannote-segmentation-3-0'
 MODELS = {
@@ -93,6 +94,7 @@ def main():
         local = True
     configure(cfg, args.asr, args.cleanup, local)
     cfg['ffmpeg'] = ffmpeg
+    cfg['runtime_version'] = RUNTIME_VERSION
     if args.cleanup == 'claude' and shutil.which('claude'):
         cfg['claude_binary'] = shutil.which('claude')
     with tempfile.NamedTemporaryFile('w', dir=home, delete=False) as tmp:

@@ -10,6 +10,7 @@ final class AppModel {
     let store: RecordingStore
     let recorder: Recorder
     let runner: PipelineRunner
+    let updater: AppUpdater
     var config: AppConfig
     /// 界面刷新用：录音、转写、起名后递增
     private(set) var revision = 0
@@ -59,6 +60,10 @@ final class AppModel {
         self.store = store
         recorder = Recorder(store: store, home: config.home)
         runner = PipelineRunner(command: .standard(config: config))
+        updater = AppUpdater(home: config.home)
+        updater.isRecordingProvider = { [weak self] in (self?.recorder.state ?? .idle) != .idle }
+        updater.isPipelineBusyProvider = { [weak self] in self?.runner.isBusy ?? false }
+        updater.installedRuntimeVersionProvider = { [weak self] in self?.config.installedRuntimeVersion ?? 1 }
         runner.keyProvider = { [weak self] in MainActor.assumeIsolated { self?.keyProvider() } }
         runner.cleanupKeyProvider = { [weak self] in
             MainActor.assumeIsolated { self?.config.cleanupProvider == .deepseek ? self?.deepseekKeyProvider() : nil }
@@ -71,6 +76,7 @@ final class AppModel {
 
     /// 启动时：上次没录完的排队；queued 和中断的 processing 重新转写；注册快捷键。
     func start() {
+        updater.loadPostUpdateState()
         refreshPalette()
         _ = try? store.backfillSeqs()            // 早于序号功能的录音按时间补号
         recorder.recoverOnLaunch()

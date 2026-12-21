@@ -9,6 +9,7 @@ struct PopoverView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let banner = engineBanner { banner }
+            if let banner = updateBanner { banner }
             recordSection
                 .padding(.top, 18)
                 .padding(.bottom, 14)
@@ -40,6 +41,42 @@ struct PopoverView: View {
             .padding(10)
             .background(Color.orange.opacity(0.12))
         )
+    }
+
+    private var updateBanner: AnyView? {
+        if case .available(let update) = model.updater.state {
+            return AnyView(
+                HStack(spacing: 6) {
+                    Label("有新版本 v\(update.version)", systemImage: "arrow.down.circle.fill")
+                        .font(.caption.weight(.medium)).foregroundStyle(.blue)
+                    Spacer()
+                    Button("前往更新") {
+                        openWindow(id: "settings")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.blue.opacity(0.1))
+            )
+        } else if model.updater.runtimeUpgradeNeeded {
+            return AnyView(
+                HStack(spacing: 6) {
+                    Label("运行时需要补齐依赖", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.medium)).foregroundStyle(.orange)
+                    Spacer()
+                    Button("查看") {
+                        openWindow(id: "settings")
+                        NSApp.activate(ignoringOtherApps: true)
+                    }
+                    .buttonStyle(.link).font(.caption)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.orange.opacity(0.1))
+            )
+        } else {
+            return nil
+        }
     }
 
     // MARK: 录音
@@ -214,6 +251,13 @@ struct PopoverView: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .help("录完自动转写（关掉后每条录音手动选本地 / 云端）")
             Spacer()
+            Button {
+                openWindow(id: "settings")
+                NSApp.activate(ignoringOtherApps: true)
+                Task { await model.updater.checkForUpdates() }
+            } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                .disabled(model.updater.isInProgress)
+                .help("检查更新（v\(model.updater.currentVersion)）")
             Button {
                 openWindow(id: "settings")
                 NSApp.activate(ignoringOtherApps: true)
