@@ -129,8 +129,7 @@ struct SettingsView: View {
             updateSection
         }
         .formStyle(.grouped)
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(minWidth: 480, idealWidth: 480, maxWidth: 480, minHeight: 420, idealHeight: 640, maxHeight: .infinity)
         .onAppear { name = model.config.me; model.refreshInputDevices(); hasKey = model.hasCloudKey
                      hasDeepSeekKey = model.hasDeepSeekKey }
         .onDisappear { commitName() }

@@ -32,7 +32,7 @@ struct MurmurApp: App {
                 if env["MURMUR_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
                 if env["MURMUR_APPEARANCE"] == "light" { NSApp.appearance = NSAppearance(named: .aqua) }
                 if preview == "settings" {
-                    PreviewWindow.show(SettingsView().environment(m), title: "Murmur 设置")
+                    PreviewWindow.show(SettingsView().environment(m), title: "Murmur 设置", size: NSSize(width: 480, height: 640))
                 } else if preview == "main" {
                     m.applyPreviewSelection(env["MURMUR_SELECT"] ?? "latest")
                     if env["MURMUR_TAB"] == "cleanup" { m.inspectorTab = .cleanup }
@@ -71,6 +71,7 @@ struct MurmurApp: App {
             SettingsView()
                 .environment(model)
         }
+        .defaultSize(width: 480, height: 640)
         .windowResizability(.contentSize)
     }
 }
