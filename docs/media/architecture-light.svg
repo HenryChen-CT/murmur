@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 420" width="980" height="420" role="img" aria-label="Murmur architecture: dual-track recording to local voiceprints and ASR to two-pass AI cleanup and search">
+  <defs>
+    <marker id="arr-ml" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-acc-ml" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9333ea"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="978" height="418" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <text x="28" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#0f172a">Murmur Local-First Recording, Transcription &amp; Cleanup Architecture</text>
+  <text x="28" y="52" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" fill="#64748b">Recording, speaker voiceprints, and default local ASR run on Apple Silicon; cloud ASR and AI cleanup are strictly opt-in.</text>
+
+  <!-- Column 1 -->
+  <g transform="translate(24, 72)">
+    <rect x="0" y="0" width="206" height="320" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+    <text x="14" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#db2777">1 · Menu Bar Capture</text>
+
+    <rect x="12" y="38" width="182" height="82" rx="8" fill="#fdf2f8" stroke="#fbcfe8" stroke-width="1"/>
+    <text x="22" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#9d174d">Dual-Track (No Virtual Audio)</text>
+    <text x="22" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#334155">• Mic via AVCaptureSession</text>
+    <text x="22" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#334155">• System via ScreenCaptureKit</text>
+    <text x="22" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#64748b">• Global hotkey ⌘⇧R</text>
+
+    <rect x="12" y="132" width="182" height="88" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="22" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0f172a">Crash-Safe ADTS Segments</text>
+    <text x="22" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#475569">• Streams self-framed .aac</text>
+    <text x="22" y="184" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#475569">• Rotates segment on write error</text>
+    <text x="22" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#475569">• Lossless remux to .m4a on stop</text>
+
+    <rect x="12" y="232" width="182" height="74" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="22" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0f172a">Stable Signing &amp; Updater</text>
+    <text x="22" y="268" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#475569">• Bundle-ID req keeps TCC</text>
+    <text x="22" y="284" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#475569">• SHA-256 + auto-rollback</text>
+  </g>
+
+  <line x1="230" y1="232" x2="256" y2="232" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-ml)"/>
+  <text x="243" y="220" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#64748b">.m4a</text>
+
+  <!-- Column 2 -->
+  <g transform="translate(262, 72)">
+    <rect x="0" y="0" width="246" height="320" rx="12" fill="#ffffff" stroke="#d8b4fe" stroke-width="1.6"/>
+    <text x="14" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#9333ea">2 · Local Pipeline &amp; Store</text>
+
+    <rect x="12" y="38" width="222" height="82" rx="8" fill="#faf5ff" stroke="#e9d5ff" stroke-width="1"/>
+    <text x="22" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#6b21a8">Local Diarization &amp; Voiceprints</text>
+    <text x="22" y="74" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#334155">Silero VAD + pyannote 3.0</text>
+    <text x="22" y="90" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10" fill="#334155">3D-Speaker CAM++ embeddings</text>
+    <text x="22" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" fill="#64748b">Learns on naming · syncs existing notes</text>
+
+    <rect x="12" y="132" width="222" height="86" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="22" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0f172a">Dual-Engine ASR (Per-Recording)</text>
+    <text x="22" y="168" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">• Local: Qwen3-ASR 1.7B (MLX)</text>
+    <text x="22" y="184" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#475569">  + ForcedAligner word timestamps</text>
+    <text x="22" y="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#0284c7">• Cloud: AssemblyAI per-note fallback</text>
+
+    <rect x="12" y="230" width="222" height="76" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.2"/>
+    <text x="22" y="248" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#065f46">Local SQLite &amp; Audio Store</text>
+    <text x="22" y="266" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5" fill="#047857">~/Library/Application Support/Murmur</text>
+    <text x="22" y="284" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" fill="#334155">Short ID #14 · edits kept on re-diarize</text>
+    <text x="22" y="298" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" fill="#334155">Quiet-voice filter + full-text search</text>
+  </g>
+
+  <line x1="508" y1="232" x2="534" y2="232" stroke="#9333ea" stroke-width="1.8" marker-end="url(#arr-acc-ml)"/>
+
+  <!-- Column 3 -->
+  <g transform="translate(540, 72)">
+    <rect x="0" y="0" width="194" height="320" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+    <text x="14" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0284c7">3 · On-Demand 2-Pass AI</text>
+
+    <rect x="12" y="38" width="170" height="84" rx="8" fill="#f0f9ff" stroke="#bae6fd" stroke-width="1"/>
+    <text x="22" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0c4a6e">Pass 1 · Glossary Scan</text>
+    <text x="22" y="74" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#334155">• Extracts terms &amp; speaker names</text>
+    <text x="22" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#334155">• Maps mishearings (Reddis→Redis)</text>
+    <text x="22" y="106" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" fill="#0284c7">• Optional memlog glossary</text>
+
+    <rect x="12" y="134" width="170" height="84" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="22" y="152" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0f172a">Pass 2 · Tidy &amp; Notes</text>
+    <text x="22" y="170" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#475569">• Merges fragmented speaker lines</text>
+    <text x="22" y="186" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#475569">• Removes fillers, keeps meaning</text>
+    <text x="22" y="202" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#475569">• Outputs takeaways / actions</text>
+
+    <rect x="12" y="230" width="170" height="76" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="22" y="248" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#0f172a">Providers (Manual Only)</text>
+    <text x="22" y="266" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#334155">• Claude Code CLI (claude -p)</text>
+    <text x="22" y="282" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" fill="#334155">• DeepSeek API (Keychain)</text>
+    <text x="22" y="298" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#64748b">Never auto-runs · text only</text>
+  </g>
+
+  <line x1="734" y1="156" x2="760" y2="156" stroke="#9333ea" stroke-width="1.8" marker-end="url(#arr-acc-ml)"/>
+  <line x1="734" y1="296" x2="760" y2="296" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-ml)"/>
+
+  <!-- Column 4 -->
+  <g transform="translate(766, 72)">
+    <rect x="0" y="0" width="190" height="320" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+    <text x="14" y="24" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#059669">4 · Search &amp; Ecosystem</text>
+
+    <rect x="12" y="38" width="166" height="128" rx="8" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1"/>
+    <text x="22" y="56" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#065f46">Built Into Murmur</text>
+    <text x="22" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">• Cross-recording search</text>
+    <text x="22" y="94" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">• Click any line to play audio</text>
+    <text x="22" y="112" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">• Open Markdown notes file</text>
+    <text x="22" y="130" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#1e293b">• Speaker &amp; voiceprint library</text>
+    <text x="22" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#047857">Works fully standalone</text>
+
+    <rect x="12" y="180" width="166" height="126" rx="8" fill="#fffbeb" stroke="#fde68a" stroke-width="1" stroke-dasharray="4 3"/>
+    <text x="22" y="198" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#92400e">Optional Integrations</text>
+    <text x="22" y="218" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#334155">• memlog (built-in plugin)</text>
+    <text x="22" y="234" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#64748b">  Query #14 from any AI agent</text>
+    <text x="22" y="254" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#334155">• Obsidian / Notion archive</text>
+    <text x="22" y="270" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#64748b">  Plain Markdown note files</text>
+    <text x="22" y="290" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#334155">• Custom scripts via SQLite</text>
+  </g>
+</svg>
