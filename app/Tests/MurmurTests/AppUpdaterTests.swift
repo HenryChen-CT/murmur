@@ -252,7 +252,8 @@ private func zipApp(_ appURL: URL, to zipURL: URL) throws {
     updater.isPipelineBusyProvider = { false }
     updater.signatureInspector = { _ in SignatureInfo(isAdHoc: true, summary: "adhoc") }
     updater.terminateApp = { terminated = true }
-    updater.fileDownloader = { _ in
+    updater.fileDownloader = { _, onProgress in
+        onProgress(DownloadProgress(receivedBytes: 512, totalBytes: 1024))
         // 模拟下载过程中用户开始录音
         recording = true
         let copy = dir.appendingPathComponent("dl-\(UUID().uuidString).zip")
@@ -382,6 +383,7 @@ private func zipApp(_ appURL: URL, to zipURL: URL) throws {
     let backup = dir.appendingPathComponent("backups/Murmur-0.2.0-rollback.app", isDirectory: true)
     let pendingNotice = stagingDir.appendingPathComponent("pending-notice.json")
     let finalNotice = dir.appendingPathComponent("home/last-update.json")
+    let errorFile = dir.appendingPathComponent("home/last-update-error.json")
     try Data("{\"newVersion\":\"0.3.0\"}".utf8).write(to: pendingNotice)
 
     let script = stagingDir.appendingPathComponent("apply.sh")
@@ -399,6 +401,9 @@ private func zipApp(_ appURL: URL, to zipURL: URL) throws {
     env["MURMUR_STAGING_DIR"] = stagingDir.path
     env["MURMUR_PENDING_NOTICE"] = pendingNotice.path
     env["MURMUR_NOTICE_FILE"] = finalNotice.path
+    env["MURMUR_ERROR_FILE"] = errorFile.path
+    env["MURMUR_TARGET_VERSION"] = "0.3.0"
+    env["MURMUR_PREVIOUS_VERSION"] = "0.2.0"
     env["MURMUR_SKIP_OPEN"] = "1"
     env["MURMUR_FORCE_FAIL_AFTER_SWAP"] = "1"
     p.environment = env
@@ -406,9 +411,128 @@ private func zipApp(_ appURL: URL, to zipURL: URL) throws {
     p.waitUntilExit()
 
     #expect(p.terminationStatus != 0)
-    // 原路径已自动回滚回旧版，不残留 last-update.json，stagingDir 已清理
+    // 原路径已自动回滚回旧版，不残留 last-update.json，写入 last-update-error.json，stagingDir 已清理
     #expect(try String(contentsOf: target.appendingPathComponent("Contents/Resources/pipeline/main.py"), encoding: .utf8) == "v1-old\n")
     #expect(!FileManager.default.fileExists(atPath: backup.path))
     #expect(!FileManager.default.fileExists(atPath: finalNotice.path))
     #expect(!FileManager.default.fileExists(atPath: stagingDir.path))
+    let errData = try Data(contentsOf: errorFile)
+    let err = try JSONDecoder().decode(PostUpdateError.self, from: errData)
+    #expect(err.outcome == "rolled_back")
+    #expect(err.targetVersion == "0.3.0")
+    #expect(err.previousVersion == "0.2.0")
+    #expect(err.stage == "launch")
+    #expect(!err.reason.isEmpty)
+    #expect(!err.timestamp.isEmpty)
+}
+
+@MainActor @Test func rollbackErrorFileIsLoadedConsumedAndDismissible() throws {
+    let dir = try tempDir()
+    let home = dir.appendingPathComponent("home", isDirectory: true)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    let app = try makeFakeApp(in: dir, version: "0.2.0", runtimeVersion: 1)
+
+    let err = PostUpdateError(
+        outcome: "rolled_back",
+        targetVersion: "0.3.0",
+        previousVersion: "0.2.0",
+        stage: "launch",
+        reason: "新版启动失败",
+        timestamp: "2026-12-22T06:00:00Z"
+    )
+    let errURL = home.appendingPathComponent("last-update-error.json")
+    try JSONEncoder().encode(err).write(to: errURL)
+
+    let updater = AppUpdater(home: home, appURL: app, currentVersion: "0.2.0", currentRuntimeVersion: 1)
+    updater.loadPostUpdateState()
+
+    #expect(updater.postUpdateError == err)
+    // 读取即消费，避免下次冷启动重复展示
+    #expect(!FileManager.default.fileExists(atPath: errURL.path))
+
+    updater.dismissPostUpdateError()
+    #expect(updater.postUpdateError == nil)
+
+    // 若当前版本已经等于 targetVersion（说明后续升级成功了），不展示过时回滚错误
+    try JSONEncoder().encode(err).write(to: errURL)
+    let upgraded = AppUpdater(home: home, appURL: app, currentVersion: "0.3.0", currentRuntimeVersion: 1)
+    upgraded.loadPostUpdateState()
+    #expect(upgraded.postUpdateError == nil)
+    #expect(!FileManager.default.fileExists(atPath: errURL.path))
+}
+
+@MainActor @Test func updateConfirmationCanBeRequestedCancelledAndConfirmed() async throws {
+    let dir = try tempDir()
+    let home = dir.appendingPathComponent("home", isDirectory: true)
+    let app = try makeFakeApp(in: dir, version: "0.2.0")
+
+    let update = AvailableUpdate(
+        version: "0.3.0",
+        releaseNotes: "修复设置页滚动",
+        releaseUrl: UpdateChecker.releasesPageURL,
+        downloadUrl: URL(string: "https://example.com/Murmur-0.3.0.app.zip")!,
+        expectedSha256: "deadbeef",
+        minMacos: "14.0",
+        runtimeVersion: 1
+    )
+
+    let updater = AppUpdater(home: home, appURL: app, currentVersion: "0.2.0", currentRuntimeVersion: 1)
+    updater.requestUpdateConfirmation(update)
+    #expect(updater.state == .confirmingUpdate(update))
+    #expect(!updater.isInProgress)
+
+    // 取消后回到 .available
+    updater.cancelUpdateConfirmation()
+    #expect(updater.state == .available(update))
+
+    // 再次请求确认后执行 startUpdate，验证分阶段进度与最终状态
+    updater.requestUpdateConfirmation(update)
+    updater.isRecordingProvider = { false }
+    updater.isPipelineBusyProvider = { false }
+    updater.signatureInspector = { _ in SignatureInfo(isAdHoc: true, summary: "adhoc") }
+
+    let badZip = dir.appendingPathComponent("bad.zip")
+    try Data("not-matching-sha".utf8).write(to: badZip)
+
+    var observedProgress: [DownloadProgress] = []
+    updater.fileDownloader = { _, onProgress in
+        let p1 = DownloadProgress(receivedBytes: 512 * 1024, totalBytes: 2 * 1024 * 1024)
+        let p2 = DownloadProgress(receivedBytes: 2 * 1024 * 1024, totalBytes: 2 * 1024 * 1024)
+        observedProgress.append(p1)
+        onProgress(p1)
+        try await Task.sleep(for: .milliseconds(30))
+        observedProgress.append(p2)
+        onProgress(p2)
+        let copy = dir.appendingPathComponent("dl-\(UUID().uuidString).zip")
+        try FileManager.default.copyItem(at: badZip, to: copy)
+        return copy
+    }
+
+    await updater.startUpdate(update)
+    #expect(observedProgress.count == 2)
+    #expect(observedProgress[0].percent == 25)
+    #expect(observedProgress[1].percent == 100)
+    #expect(observedProgress[0].detailText.contains("25%"))
+    // SHA-256 校验阶段失败并正确清理
+    guard case .failed(let msg) = updater.state else {
+        Issue.record("expected .failed on sha mismatch, got \(updater.state)")
+        return
+    }
+    #expect(msg.contains("SHA-256"))
+}
+
+@Test func downloadProgressFormattingCoversKnownAndUnknownTotal() {
+    let known = DownloadProgress(receivedBytes: 1_048_576, totalBytes: 2_097_152)
+    #expect(known.fraction == 0.5)
+    #expect(known.percent == 50)
+    #expect(known.detailText.contains("50%"))
+    #expect(known.detailText.contains("/"))
+
+    let unknown = DownloadProgress(receivedBytes: 204_800, totalBytes: nil)
+    #expect(unknown.fraction == nil)
+    #expect(unknown.percent == nil)
+    #expect(unknown.detailText.hasPrefix("已下载 "))
+
+    let initial = DownloadProgress(receivedBytes: 0, totalBytes: nil)
+    #expect(initial.detailText == "连接中…")
 }

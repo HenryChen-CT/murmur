@@ -130,6 +130,25 @@ struct PostUpdateNotice: Codable, Equatable, Sendable {
     var sourceCheckoutDetected: Bool
 }
 
+/// 更新失败并触发回滚后的错误记录，由 helper 写入 <MURMUR_HOME>/last-update-error.json。
+struct PostUpdateError: Codable, Equatable, Sendable {
+    var outcome: String
+    var targetVersion: String
+    var previousVersion: String
+    var stage: String
+    var reason: String
+    var timestamp: String
+
+    enum CodingKeys: String, CodingKey {
+        case outcome
+        case targetVersion = "target_version"
+        case previousVersion = "previous_version"
+        case stage
+        case reason
+        case timestamp
+    }
+}
+
 /// 更新前体检发现的本地改动或阻断原因。
 enum LocalModification: Equatable, Sendable, Identifiable {
     case missingManifest
@@ -462,7 +481,7 @@ enum UpdateInstaller {
     /// 可选 `MURMUR_SKIP_OPEN=1`（测试模式）跳过 `open` 仅验证替换和回滚；
     /// `MURMUR_FORCE_FAIL_AFTER_SWAP=1`（测试模式）模拟启动失败触发回滚。
     static var helperScript: String {
-        """
+        #"""
         #!/bin/sh
         set -eu
 
@@ -474,10 +493,34 @@ enum UpdateInstaller {
         STAGING_DIR="${MURMUR_STAGING_DIR:-}"
         PENDING_NOTICE="${MURMUR_PENDING_NOTICE:-}"
         NOTICE_FILE="${MURMUR_NOTICE_FILE:-}"
+        ERROR_FILE="${MURMUR_ERROR_FILE:-}"
+        TARGET_VERSION="${MURMUR_TARGET_VERSION:-}"
+        PREVIOUS_VERSION="${MURMUR_PREVIOUS_VERSION:-}"
 
         mkdir -p "$(dirname "$LOG_FILE")"
         exec >>"$LOG_FILE" 2>&1
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] update helper started pid=$$ old_pid=$OLD_PID"
+
+        json_escape() {
+          printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '
+        }
+
+        write_error() {
+          ERR_STAGE="$1"
+          ERR_REASON="$2"
+          if [ -z "$ERROR_FILE" ]; then
+            return 0
+          fi
+          mkdir -p "$(dirname "$ERROR_FILE")"
+          TS="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+          TMP_ERR="${ERROR_FILE}.tmp.$$"
+          printf '{"outcome":"rolled_back","target_version":"%s","previous_version":"%s","stage":"%s","reason":"%s","timestamp":"%s"}\n' \
+            "$(json_escape "$TARGET_VERSION")" \
+            "$(json_escape "$PREVIOUS_VERSION")" \
+            "$(json_escape "$ERR_STAGE")" \
+            "$(json_escape "$ERR_REASON")" \
+            "$(json_escape "$TS")" > "$TMP_ERR" && mv "$TMP_ERR" "$ERROR_FILE" || true
+        }
 
         cleanup_staging() {
           if [ -n "$STAGING_DIR" ] && [ -d "$STAGING_DIR" ]; then
@@ -493,6 +536,7 @@ enum UpdateInstaller {
             i=$((i + 1))
             if [ "$i" -ge 30 ]; then
               echo "old process did not exit in time; aborting update"
+              write_error "wait_exit" "旧版进程未能在 15 秒内退出"
               exit 1
             fi
             sleep 0.5
@@ -528,12 +572,14 @@ enum UpdateInstaller {
         if [ -e "$TARGET_APP" ]; then
           if ! mv "$TARGET_APP" "$BACKUP_APP"; then
             echo "failed to move old app to backup"
+            write_error "backup" "备份旧版应用失败"
             exit 1
           fi
         fi
 
         # 3. 同卷原子移入新 .app
         if ! mv "$STAGED_APP" "$TARGET_APP"; then
+          write_error "swap" "替换为新版应用失败"
           rollback
           exit 1
         fi
@@ -541,25 +587,30 @@ enum UpdateInstaller {
         # 4. 启动新 .app（失败则回滚到旧版）
         if [ "${MURMUR_FORCE_FAIL_AFTER_SWAP:-0}" = "1" ]; then
           echo "simulated launch failure"
+          write_error "launch" "新版启动失败"
           rollback
           exit 1
         fi
 
         if [ "${MURMUR_SKIP_OPEN:-0}" != "1" ]; then
           if ! open "$TARGET_APP"; then
+            write_error "launch" "新版启动失败"
             rollback
             exit 1
           fi
         fi
 
-        # 5. 仅在替换并启动成功后写入 last-update.json
+        # 5. 仅在替换并启动成功后写入 last-update.json，并清理历史失败记录
+        if [ -n "$ERROR_FILE" ] && [ -e "$ERROR_FILE" ]; then
+          rm -f "$ERROR_FILE" 2>/dev/null || true
+        fi
         if [ -n "$PENDING_NOTICE" ] && [ -f "$PENDING_NOTICE" ] && [ -n "$NOTICE_FILE" ]; then
           mkdir -p "$(dirname "$NOTICE_FILE")"
           mv "$PENDING_NOTICE" "$NOTICE_FILE" 2>/dev/null || true
         fi
 
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] update succeeded; backup kept at $BACKUP_APP"
-        """
+        """#
     }
 
     static func stripQuarantineAndResign(appURL: URL, bundleId: String) throws {
@@ -620,6 +671,36 @@ private final class SyncDataBox: @unchecked Sendable {
     var data = Data()
 }
 
+/// 下载进度快照（已下载字节数 + 总字节数，总大小未知时 totalBytes 为 nil）。
+struct DownloadProgress: Equatable, Sendable {
+    var receivedBytes: Int64
+    var totalBytes: Int64?
+
+    var fraction: Double? {
+        guard let totalBytes, totalBytes > 0 else { return nil }
+        return min(max(Double(receivedBytes) / Double(totalBytes), 0), 1)
+    }
+
+    var percent: Int? {
+        fraction.map { Int(($0 * 100).rounded()) }
+    }
+
+    var detailText: String {
+        let recv = Self.formatBytes(receivedBytes)
+        if let totalBytes, totalBytes > 0, let pct = percent {
+            return "\(pct)%（\(recv) / \(Self.formatBytes(totalBytes))）"
+        }
+        return receivedBytes > 0 ? "已下载 \(recv)" : "连接中…"
+    }
+
+    static func formatBytes(_ bytes: Int64) -> String {
+        let fmt = ByteCountFormatter()
+        fmt.allowedUnits = [.useKB, .useMB, .useGB]
+        fmt.countStyle = .file
+        return fmt.string(fromByteCount: bytes)
+    }
+}
+
 /// 应用内一键更新控制器（供 SettingsView / PopoverView 绑定）。
 @MainActor @Observable
 final class AppUpdater {
@@ -628,20 +709,26 @@ final class AppUpdater {
         case checking
         case upToDate(current: String)
         case available(AvailableUpdate)
+        case confirmingUpdate(AvailableUpdate)
         case blockedByHardCheck(AvailableUpdate, [PreflightHardBlock])
         case blockedByModifications(AvailableUpdate, PreflightReport)
-        case downloading(AvailableUpdate, progress: String)
+        case downloading(AvailableUpdate, DownloadProgress)
+        case verifying(AvailableUpdate)
+        case unpackingAndResigning(AvailableUpdate)
         case installing(AvailableUpdate)
         case failed(String)
     }
 
+    typealias DownloadHandler = (URL, @escaping @Sendable (DownloadProgress) -> Void) async throws -> URL
+
     private(set) var state: State = .idle
     private(set) var postUpdateNotice: PostUpdateNotice?
+    private(set) var postUpdateError: PostUpdateError?
     private(set) var runtimeUpgradeNeeded: Bool = false
 
     var isInProgress: Bool {
         switch state {
-        case .checking, .downloading, .installing: return true
+        case .checking, .downloading, .verifying, .unpackingAndResigning, .installing: return true
         default: return false
         }
     }
@@ -657,7 +744,7 @@ final class AppUpdater {
     @ObservationIgnored var osVersionProvider: () -> OperatingSystemVersion = { ProcessInfo.processInfo.operatingSystemVersion }
     @ObservationIgnored var signatureInspector: (URL) -> SignatureInfo = UpdateChecker.inspectSignature
     @ObservationIgnored var dataFetcher: (URL) async throws -> Data = AppUpdater.defaultFetchData
-    @ObservationIgnored var fileDownloader: (URL) async throws -> URL = AppUpdater.defaultDownloadFile
+    @ObservationIgnored var fileDownloader: DownloadHandler = AppUpdater.defaultDownloadFile
     @ObservationIgnored var terminateApp: @MainActor () -> Void = { NSApp.terminate(nil) }
 
     init(
@@ -679,8 +766,9 @@ final class AppUpdater {
         }
     }
 
-    /// App 启动时调用：读取上次更新留下的提示；仅当 newVersion 与当前运行版本一致时才展示，避免回滚后误报。
+    /// App 启动时调用：读取上次更新成功或回滚留下的提示；仅当成功记录的 newVersion 与当前运行版本一致时才展示，避免回滚后误报。
     func loadPostUpdateState() {
+        let fm = FileManager.default
         let noticeURL = home.appendingPathComponent("last-update.json")
         if let data = try? Data(contentsOf: noticeURL),
            let notice = try? JSONDecoder().decode(PostUpdateNotice.self, from: data) {
@@ -690,8 +778,22 @@ final class AppUpdater {
                 postUpdateNotice = notice
             } else {
                 postUpdateNotice = nil
-                try? FileManager.default.removeItem(at: noticeURL)
+                try? fm.removeItem(at: noticeURL)
             }
+        }
+        let errorURL = home.appendingPathComponent("last-update-error.json")
+        if let data = try? Data(contentsOf: errorURL) {
+            if let err = try? JSONDecoder().decode(PostUpdateError.self, from: data) {
+                let alreadyOnTarget = !err.targetVersion.isEmpty && (
+                    (SemVer(err.targetVersion) != nil && SemVer(err.targetVersion) == SemVer(currentVersion))
+                    || err.targetVersion == currentVersion
+                )
+                postUpdateError = alreadyOnTarget ? nil : err
+            } else {
+                postUpdateError = nil
+            }
+            // 读取即消费，避免后续每次冷启动重复弹出旧回滚提示
+            try? fm.removeItem(at: errorURL)
         }
         let installed = installedRuntimeVersionProvider()
         let required = max(currentRuntimeVersion, postUpdateNotice?.requiredRuntimeVersion ?? currentRuntimeVersion)
@@ -701,6 +803,11 @@ final class AppUpdater {
     func dismissPostUpdateNotice() {
         postUpdateNotice = nil
         try? FileManager.default.removeItem(at: home.appendingPathComponent("last-update.json"))
+    }
+
+    func dismissPostUpdateError() {
+        postUpdateError = nil
+        try? FileManager.default.removeItem(at: home.appendingPathComponent("last-update-error.json"))
     }
 
     /// 调用 GitHub Releases API 检查最新版。正在检查或下载/安装时忽略重入。
@@ -775,6 +882,19 @@ final class AppUpdater {
         }
     }
 
+    /// 用户点击「一键更新」后先进入轻量确认态（非本地魔改拦截场景）。
+    func requestUpdateConfirmation(_ update: AvailableUpdate) {
+        guard !isInProgress else { return }
+        state = .confirmingUpdate(update)
+    }
+
+    /// 取消确认，回到可更新状态。
+    func cancelUpdateConfirmation() {
+        if case .confirmingUpdate(let update) = state {
+            state = .available(update)
+        }
+    }
+
     /// 开始更新：先做预检；若有本地改动且未传 `forceAfterBackup`，默认拦截并展示改动清单。
     func startUpdate(_ update: AvailableUpdate, forceAfterBackup: Bool = false) async {
         guard !isInProgress else { return }
@@ -807,23 +927,33 @@ final class AppUpdater {
         let stagingDir = targetParent.appendingPathComponent(".murmur-update-\(UUID().uuidString)", isDirectory: true)
         do {
             try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
-            state = .downloading(update, progress: "正在下载 v\(update.version)…")
+            postUpdateError = nil
+            state = .downloading(update, DownloadProgress(receivedBytes: 0, totalBytes: nil))
 
-            let downloadedTmp = try await fileDownloader(update.downloadUrl)
+            let downloadedTmp = try await fileDownloader(update.downloadUrl) { [weak self] progress in
+                Task { @MainActor [weak self] in
+                    guard let self, case .downloading = self.state else { return }
+                    self.state = .downloading(update, progress)
+                }
+            }
             let zipPath = stagingDir.appendingPathComponent("Murmur-\(update.version).app.zip")
             if fm.fileExists(atPath: zipPath.path) { try fm.removeItem(at: zipPath) }
             try fm.moveItem(at: downloadedTmp, to: zipPath)
 
-            // 后台线程执行 SHA-256 校验、解压、结构检查与重签，避免卡住主线程
-            state = .downloading(update, progress: "正在校验安装包并准备替换…")
+            // 后台线程执行 SHA-256 校验，避免卡住主线程
+            state = .verifying(update)
             let expectedSha = update.expectedSha256
-            let extractedApp = try await Task.detached(priority: .userInitiated) { () throws -> URL in
+            try await Task.detached(priority: .userInitiated) {
                 let actualSha = try UpdateChecker.fileSHA256(zipPath)
                 guard actualSha.lowercased() == expectedSha.lowercased() else {
                     throw NSError(domain: "MurmurUpdate", code: 20,
                                   userInfo: [NSLocalizedDescriptionKey: "安装包校验失败（SHA-256 不匹配），已取消更新。"])
                 }
+            }.value
 
+            // 后台线程执行解压、结构检查与重签
+            state = .unpackingAndResigning(update)
+            let extractedApp = try await Task.detached(priority: .userInitiated) { () throws -> URL in
                 let unpackDir = stagingDir.appendingPathComponent("unpacked", isDirectory: true)
                 try FileManager.default.createDirectory(at: unpackDir, withIntermediateDirectories: true)
                 let unzip = try UpdateInstaller.runTool("/usr/bin/ditto", args: ["-x", "-k", zipPath.path, unpackDir.path])
@@ -885,6 +1015,9 @@ final class AppUpdater {
             env["MURMUR_STAGING_DIR"] = stagingDir.path
             env["MURMUR_PENDING_NOTICE"] = pendingNoticeURL.path
             env["MURMUR_NOTICE_FILE"] = home.appendingPathComponent("last-update.json").path
+            env["MURMUR_ERROR_FILE"] = home.appendingPathComponent("last-update-error.json").path
+            env["MURMUR_TARGET_VERSION"] = update.version
+            env["MURMUR_PREVIOUS_VERSION"] = currentVersion
             helper.environment = env
             try helper.run()
 
@@ -922,13 +1055,88 @@ final class AppUpdater {
         return data
     }
 
-    private static func defaultDownloadFile(_ url: URL) async throws -> URL {
+    nonisolated private static func defaultDownloadFile(
+        _ url: URL,
+        onProgress: @escaping @Sendable (DownloadProgress) -> Void
+    ) async throws -> URL {
         let req = buildRequest(for: url, timeout: 300)
-        let (tmpURL, resp) = try await URLSession.shared.download(for: req)
-        if let http = resp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw NSError(domain: "MurmurUpdate", code: http.statusCode,
-                          userInfo: [NSLocalizedDescriptionKey: httpErrorMessage(statusCode: http.statusCode, isDownload: true)])
+        return try await withCheckedThrowingContinuation { continuation in
+            let delegate = DownloadSessionDelegate(onProgress: onProgress, continuation: continuation)
+            let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+            delegate.session = session
+            session.downloadTask(with: req).resume()
         }
-        return tmpURL
+    }
+}
+
+private final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (DownloadProgress) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+    private let lock = NSLock()
+    var session: URLSession?
+
+    init(
+        onProgress: @escaping @Sendable (DownloadProgress) -> Void,
+        continuation: CheckedContinuation<URL, Error>
+    ) {
+        self.onProgress = onProgress
+        self.continuation = continuation
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        lock.lock()
+        let cont = continuation
+        continuation = nil
+        let sess = session
+        session = nil
+        lock.unlock()
+        sess?.finishTasksAndInvalidate()
+        cont?.resume(with: result)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
+        onProgress(DownloadProgress(receivedBytes: totalBytesWritten, totalBytes: total))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            let err = NSError(
+                domain: "MurmurUpdate",
+                code: http.statusCode,
+                userInfo: [NSLocalizedDescriptionKey: AppUpdater.httpErrorMessage(statusCode: http.statusCode, isDownload: true)]
+            )
+            finish(.failure(err))
+            return
+        }
+        // URLSession 在回调返回后会删除 location，先移动到独立临时文件
+        let dest = FileManager.default.temporaryDirectory
+            .appendingPathComponent("murmur-dl-\(UUID().uuidString).zip")
+        do {
+            try FileManager.default.moveItem(at: location, to: dest)
+            let size = (try? FileManager.default.attributesOfItem(atPath: dest.path)[.size] as? NSNumber)?.int64Value ?? 0
+            if size > 0 {
+                onProgress(DownloadProgress(receivedBytes: size, totalBytes: size))
+            }
+            finish(.success(dest))
+        } catch {
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(error))
+        }
     }
 }

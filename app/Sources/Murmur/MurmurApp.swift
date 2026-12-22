@@ -72,7 +72,7 @@ struct MurmurApp: App {
                 .environment(model)
         }
         .defaultSize(width: 480, height: 640)
-        .windowResizability(.contentSize)
+        .windowResizability(.contentMinSize)
     }
 }
 

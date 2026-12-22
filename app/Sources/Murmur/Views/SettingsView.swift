@@ -129,7 +129,7 @@ struct SettingsView: View {
             updateSection
         }
         .formStyle(.grouped)
-        .frame(minWidth: 480, idealWidth: 480, maxWidth: 480, minHeight: 420, idealHeight: 640, maxHeight: .infinity)
+        .frame(minWidth: 480, idealWidth: 480, minHeight: 420, idealHeight: 640)
         .onAppear { name = model.config.me; model.refreshInputDevices(); hasKey = model.hasCloudKey
                      hasDeepSeekKey = model.hasDeepSeekKey }
         .onDisappear { commitName() }
@@ -182,6 +182,34 @@ struct SettingsView: View {
                 }
             }
 
+            if let rollback = updater.postUpdateError {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .top) {
+                        Label(
+                            "刚才更新到 v\(rollback.targetVersion) 失败（原因：\(rollback.reason)），已自动还原到当前版本 v\(updater.currentVersion)",
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                        .font(.callout.weight(.medium)).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("关闭") { updater.dismissPostUpdateError() }
+                            .buttonStyle(.link).font(.caption)
+                    }
+                    HStack(spacing: 8) {
+                        Button("重试更新") {
+                            updater.dismissPostUpdateError()
+                            Task { await updater.checkForUpdates() }
+                        }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .disabled(updater.isInProgress)
+                        Button("查看发布页") {
+                            NSWorkspace.shared.open(UpdateChecker.releasesPageURL)
+                        }
+                        .buttonStyle(.link).font(.caption)
+                    }
+                }
+            }
+
             if let notice = updater.postUpdateNotice {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -218,13 +246,26 @@ struct SettingsView: View {
                         Spacer()
                         Button("查看发布页") { NSWorkspace.shared.open(update.releaseUrl) }
                             .buttonStyle(.link).font(.caption)
-                        Button("一键更新") { Task { await updater.startUpdate(update) } }
+                        Button("一键更新") { updater.requestUpdateConfirmation(update) }
                             .buttonStyle(.borderedProminent).controlSize(.small)
                     }
                     if !update.releaseNotes.isEmpty {
                         Text(update.releaseNotes.prefix(320))
                             .font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            case .confirmingUpdate(let update):
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("确认更新到 v\(update.version)").font(.callout.weight(.medium))
+                    Text("更新将自动备份当前版本、短暂退出并重启 Murmur；若新版启动失败会自动回滚，配置与录音数据不受影响。")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button("确认更新") { Task { await updater.startUpdate(update) } }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                        Button("取消") { updater.cancelUpdateConfirmation() }
+                            .buttonStyle(.bordered).controlSize(.small)
                     }
                 }
             case .blockedByHardCheck(let update, let blocks):
@@ -253,15 +294,34 @@ struct SettingsView: View {
                             .buttonStyle(.link).font(.caption)
                     }
                 }
-            case .downloading(_, let progress):
+            case .downloading(let update, let progress):
+                VStack(alignment: .leading, spacing: 4) {
+                    if let fraction = progress.fraction {
+                        ProgressView(value: fraction)
+                            .progressViewStyle(.linear)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.linear)
+                    }
+                    Text("正在下载 v\(update.version)：\(progress.detailText)")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            case .verifying(let update):
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(progress).font(.caption).foregroundStyle(.secondary)
+                    Text("正在校验 v\(update.version) 安装包（SHA-256）…")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            case .unpackingAndResigning(let update):
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在解压并重新签名 v\(update.version)…")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             case .installing(let update):
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("正在备份旧版并替换为 v\(update.version)，即将重启…")
+                    Text("正在备份旧版并重启到 v\(update.version)…")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             case .failed(let msg):
