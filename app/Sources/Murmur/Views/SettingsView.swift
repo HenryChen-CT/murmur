@@ -2,7 +2,9 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// 设置窗口：录音、转写、数据三组。改动马上保存；转写强度下一次转写生效，小声过滤马上重新归属。
+enum SettingsTab: String { case recording, transcription, cleanup, general }
+
+/// 设置窗口：分四页，每页不长。改动马上保存；转写强度下一次转写生效，小声过滤马上重新归属。
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var name = ""
@@ -12,10 +14,43 @@ struct SettingsView: View {
     @State private var hasKey = false
     @State private var deepseekDraft = ""
     @State private var hasDeepSeekKey = false
+    @State private var tab: SettingsTab
+
+    static let generalTitle = "更新与通用"
+
+    init(tab: SettingsTab = .recording) { _tab = State(initialValue: tab) }
 
     var body: some View {
-        Form {
-            Section("录音") {
+        TabView(selection: $tab) {
+            page { recordingSections }
+                .tabItem { Text("录音") }.tag(SettingsTab.recording)
+            page { transcriptionSections }
+                .tabItem { Text("转写") }.tag(SettingsTab.transcription)
+            page { cleanupSection }
+                .tabItem { Text("整理稿") }.tag(SettingsTab.cleanup)
+            page { generalSections }
+                .tabItem { Text(SettingsView.generalTitle) }.tag(SettingsTab.general)
+        }
+        .padding(.top, 8)
+        .frame(minWidth: 480, idealWidth: 480, minHeight: 380, idealHeight: 500)
+        .onAppear { name = model.config.me; model.refreshInputDevices(); hasKey = model.hasCloudKey
+                     hasDeepSeekKey = model.hasDeepSeekKey }
+        .onDisappear { commitName() }
+        .onChange(of: model.requestedSettingsTab, initial: true) { _, wanted in
+            guard let wanted else { return }
+            tab = wanted
+            model.requestedSettingsTab = nil
+        }
+    }
+
+    /// 内容放不下时 Form 自己滚动
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        Form { content() }.formStyle(.grouped)
+    }
+
+    @ViewBuilder
+    private var recordingSections: some View {
+            Section {
                 Picker("音源", selection: Binding(get: { model.config.audioSource }, set: { model.setAudioSource($0) })) {
                     ForEach(AudioSource.allCases) { Text($0.label).tag($0) }
                 }
@@ -37,6 +72,19 @@ struct SettingsView: View {
                 Toggle("登录时启动 Murmur", isOn: Binding(get: { loginItem }, set: { setLoginItem($0) }))
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }
             }
+            Section {
+                Toggle("会议用麦时提醒录音", isOn: Binding(
+                    get: { model.config.micPromptEnabled }, set: { model.setMicPromptEnabled($0) }))
+                    .disabled(!MicUsageMonitor.isSupported)
+                Text(MicUsageMonitor.isSupported
+                     ? "检测到常见会议软件或浏览器使用麦克风时弹出悬浮提醒，不包含微信。"
+                     : "需要 macOS 14.2 或更新版本。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+    }
+
+    @ViewBuilder
+    private var transcriptionSections: some View {
             Section("识别引擎") {
                 Picker("默认引擎", selection: Binding(get: { model.config.asrEngine }, set: { model.setDefaultEngine($0) })) {
                     ForEach(ASREngine.allCases) { Text($0.label).tag($0) }
@@ -62,7 +110,29 @@ struct SettingsView: View {
                 Text("云端识别会把音频上传到 AssemblyAI（按服务商标准收费），只在你选云端时才上传；说话人区分和起名仍在本机。key 保存在 macOS 钥匙串（服务名 Murmur-AssemblyAI）。")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("整理稿") {
+            Section("转写") {
+                Toggle(isOn: Binding(get: { model.config.autoTranscribe }, set: { model.setAutoTranscribe($0) })) {
+                    Text("录完自动转写")
+                    Text("关掉后在弹窗或文稿页手动开始。")
+                }
+                Picker(selection: Binding(get: { model.config.intensity }, set: { model.setIntensity($0) })) {
+                    ForEach(Intensity.allCases) { Text($0.label).tag($0) }
+                } label: {
+                    Text("转写强度")
+                    Text("\(model.config.intensity.caption)。下一次生效。")
+                }
+                Picker(selection: Binding(get: { model.config.quietDb }, set: { model.setQuietDb($0) })) {
+                    ForEach(QuietFilter.options, id: \.self) { Text(QuietFilter.label($0)).tag($0) }
+                } label: {
+                    Text("小声过滤")
+                    Text("太小声的句子不进文稿，对所有录音生效。")
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var cleanupSection: some View {
+            Section {
                 Picker("大模型", selection: Binding(get: { model.config.cleanupProvider }, set: { model.setCleanupProvider($0) })) {
                     ForEach(CleanupProvider.allCases) { Text($0.label).tag($0) }
                 }
@@ -98,22 +168,10 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("转写") {
-                Toggle("录完自动转写", isOn: Binding(
-                    get: { model.config.autoTranscribe }, set: { model.setAutoTranscribe($0) }))
-                Text("关掉后，录完先不转写；在弹窗或文稿页点「开始转写」，当时再选本地还是云端。")
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("转写强度", selection: Binding(get: { model.config.intensity }, set: { model.setIntensity($0) })) {
-                    ForEach(Intensity.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text("\(model.config.intensity.caption)。下一次转写生效。").font(.caption).foregroundStyle(.secondary)
-                Picker("小声过滤", selection: Binding(get: { model.config.quietDb }, set: { model.setQuietDb($0) })) {
-                    ForEach(QuietFilter.options, id: \.self) { Text(QuietFilter.label($0)).tag($0) }
-                }
-                Text("太小声的句子（比如远处别人的话）不进文稿。改后马上对所有录音重新生效。")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+    }
+
+    @ViewBuilder
+    private var generalSections: some View {
             Section("我") {
                 TextField("我的名字", text: $name, prompt: Text("你的名字"))
                     .onSubmit { commitName() }
@@ -127,12 +185,6 @@ struct SettingsView: View {
                 Text("文件保存在本机。云端转写发送音频，AI 整理发送文字。").font(.caption).foregroundStyle(.secondary)
             }
             updateSection
-        }
-        .formStyle(.grouped)
-        .frame(minWidth: 480, idealWidth: 480, minHeight: 420, idealHeight: 640)
-        .onAppear { name = model.config.me; model.refreshInputDevices(); hasKey = model.hasCloudKey
-                     hasDeepSeekKey = model.hasDeepSeekKey }
-        .onDisappear { commitName() }
     }
 
     private var deviceBinding: Binding<String?> {

@@ -31,8 +31,11 @@ struct MurmurApp: App {
             DispatchQueue.main.async {
                 if env["MURMUR_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
                 if env["MURMUR_APPEARANCE"] == "light" { NSApp.appearance = NSAppearance(named: .aqua) }
-                if preview == "settings" {
-                    PreviewWindow.show(SettingsView().environment(m), title: "Murmur 设置", size: NSSize(width: 480, height: 640))
+                if preview == "mic-prompt" {
+                    PreviewWindow.showMicPrompt(problem: env["MURMUR_PROMPT"] == "problem")
+                } else if preview == "settings" {
+                    let tab = SettingsTab(rawValue: env["MURMUR_TAB"] ?? "") ?? .recording
+                    PreviewWindow.show(SettingsView(tab: tab).environment(m), title: "Murmur 设置", size: NSSize(width: 480, height: 500))
                 } else if preview == "main" {
                     m.applyPreviewSelection(env["MURMUR_SELECT"] ?? "latest")
                     if env["MURMUR_TAB"] == "cleanup" { m.inspectorTab = .cleanup }
@@ -71,7 +74,7 @@ struct MurmurApp: App {
             SettingsView()
                 .environment(model)
         }
-        .defaultSize(width: 480, height: 640)
+        .defaultSize(width: 480, height: 500)
         .windowResizability(.contentMinSize)
     }
 }
@@ -98,6 +101,15 @@ struct MenuBarIcon: View {
 @MainActor
 enum PreviewWindow {
     private static var windows: [NSWindow] = []
+    private static let micPrompt = MicPromptPanel()
+
+    static func showMicPrompt(problem: Bool) {
+        let path = "/Applications/Google Chrome.app"
+        micPrompt.show(MicApp(id: "com.google.Chrome", name: "Google Chrome", path: path), onStart: {}, onClose: { NSApp.terminate(nil) })
+        if problem {
+            micPrompt.model?.phase = .problem("缺少「屏幕与系统音频录制」权限，授权后请重启 Murmur", settings: ScreenPermission.settingsURL)
+        }
+    }
 
     static func show(_ view: some View, title: String, size: NSSize? = nil) {
         let w = NSWindow(contentViewController: NSHostingController(rootView: view))

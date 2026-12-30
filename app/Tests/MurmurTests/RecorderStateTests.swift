@@ -8,7 +8,9 @@ final class FakeAudio: AudioRecording, @unchecked Sendable {
     var source: AudioSource?
     var stopped = 0
     var power: Float = -20
+    var startError: Error?
     func start(url: URL, device: InputDevice?, source: AudioSource) throws {
+        if let startError { throw startError }
         started = url
         self.device = device
         self.source = source

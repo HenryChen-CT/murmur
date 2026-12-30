@@ -51,6 +51,7 @@ struct PopoverView: View {
                         .font(.caption.weight(.medium)).foregroundStyle(.blue)
                     Spacer()
                     Button("前往更新") {
+                        model.requestedSettingsTab = .general
                         openWindow(id: "settings")
                         NSApp.activate(ignoringOtherApps: true)
                     }
@@ -66,6 +67,7 @@ struct PopoverView: View {
                         .font(.caption.weight(.medium)).foregroundStyle(.orange)
                     Spacer()
                     Button("查看") {
+                        model.requestedSettingsTab = .general
                         openWindow(id: "settings")
                         NSApp.activate(ignoringOtherApps: true)
                     }
@@ -252,6 +254,7 @@ struct PopoverView: View {
                 .help("录完自动转写（关掉后每条录音手动选本地 / 云端）")
             Spacer()
             Button {
+                model.requestedSettingsTab = .general
                 openWindow(id: "settings")
                 NSApp.activate(ignoringOtherApps: true)
                 Task { await model.updater.checkForUpdates() }

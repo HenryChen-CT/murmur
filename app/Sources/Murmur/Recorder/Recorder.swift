@@ -66,6 +66,9 @@ final class Recorder {
     /// 录什么；下一次开始录音时生效
     var preferredSource: AudioSource = .mic
     var lastError: String?
+    /// 权限检查可替换，测试用
+    @ObservationIgnored var requestMic: () async -> Bool = { await MicPermission.request() }
+    @ObservationIgnored var ensureScreen: () -> Bool = { ScreenPermission.ensure() }
     /// 录完后把录音 id 交给转写队列
     @ObservationIgnored var onFinished: (String) -> Void = { _ in }
 
@@ -127,26 +130,39 @@ final class Recorder {
     /// 点按钮 / 快捷键：先要麦克风权限，再开始或停止。
     func toggle() async {
         if isRecording { await stopAsync(); return }
-        guard state == .idle else { return }
-        if preferredSource.usesMic {
-            guard await MicPermission.request() else { permissionDenied = true; return }
-        }
-        permissionDenied = false
-        if preferredSource.usesSystem {
-            guard ScreenPermission.ensure() else { screenPermissionDenied = true; return }
-        }
-        screenPermissionDenied = false
-        do { try start() } catch { lastError = "\(error)" }
+        await begin()
     }
 
-    func start() throws {
+    enum StartFailure: Equatable { case micDenied, screenDenied, failed(String) }
+
+    /// 先要权限再开始。source 只管这一次（nil = 设置里选的音源）；返回 nil 表示已开始或本来就在录。
+    @discardableResult
+    func begin(source: AudioSource? = nil) async -> StartFailure? {
+        guard state == .idle else { return nil }
+        let wanted = source ?? preferredSource
+        if wanted.usesMic {
+            guard await requestMic() else { permissionDenied = true; return .micDenied }
+        }
+        permissionDenied = false
+        if wanted.usesSystem {
+            guard ensureScreen() else { screenPermissionDenied = true; return .screenDenied }
+        }
+        screenPermissionDenied = false
+        do { try start(source: source) } catch {
+            lastError = "\(error)"
+            return .failed("\(error)")
+        }
+        return nil
+    }
+
+    func start(source override: AudioSource? = nil) throws {
         guard state == .idle else { return }
         let started = now()
         let id = Self.recordingId(for: started)
         let dir = home.appendingPathComponent("recordings")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("\(id).m4a")
-        let source = preferredSource
+        let source = override ?? preferredSource
         // 只录系统声音时不用麦克风，也就没有「选的设备没连上」之类的事
         let choice = source.usesMic
             ? InputDevice.resolve(preferred: preferredInput?.id, preferredName: preferredInput?.name,

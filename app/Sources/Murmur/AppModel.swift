@@ -42,6 +42,9 @@ final class AppModel {
     @ObservationIgnored var prompts = Prompts()
 
     @ObservationIgnored private var hotKey: HotKey?
+    @ObservationIgnored private var micPrompt: MicPromptController?
+    /// 打开设置时要跳到哪一页（用完清掉）
+    var requestedSettingsTab: SettingsTab?
     @ObservationIgnored private var refreshTimer: Timer?
     /// 上次看到的录音表最新更新时间；别的进程（命令行、pipeline）改了库，App 也能发现
     @ObservationIgnored private var lastSeenUpdate: String?
@@ -86,6 +89,7 @@ final class AppModel {
             for r in pending.sorted(by: { $0.startedAt < $1.startedAt }) { queueJob(r.id) }
         }
         applyHotkey()
+        startMicPrompt()
         // 用 async 版：回调版的闭包在后台线程被调用，Swift 6 会判定违反 MainActor 隔离直接中止 App（11-02 实测崩溃）
         Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
         // 每 2 秒看一眼库有没有变（进度、别的进程改的状态），变了才刷新
@@ -176,6 +180,25 @@ final class AppModel {
         config.hotkeyEnabled = on
         try? config.save()
         applyHotkey()
+    }
+
+    private func startMicPrompt() {
+        // 开发用的预览 / 自测不监测麦克风
+        let env = ProcessInfo.processInfo.environment
+        guard env["MURMUR_PREVIEW"] == nil, env["MURMUR_SELFTEST"] == nil else { return }
+        let controller = MicPromptController(recorder: recorder)
+        controller.filter = { [weak self] in
+            (self?.config.micPromptIgnoredApps ?? [], self?.config.micPromptExtraApps ?? [])
+        }
+        controller.hold = { [weak self] in self?.updater.isInProgress ?? false }
+        micPrompt = controller
+        controller.setEnabled(config.micPromptEnabled)
+    }
+
+    func setMicPromptEnabled(_ on: Bool) {
+        config.micPromptEnabled = on
+        try? config.save()
+        micPrompt?.setEnabled(on)
     }
 
     func setAutoTranscribe(_ on: Bool) {
@@ -382,7 +405,7 @@ final class AppModel {
         a.informativeText = "会把这条录音的音频上传到 AssemblyAI 的服务器来识别文字（按服务商标准收费）。"
             + "说话人区分和起名仍在本机完成。只在你选云端时才上传，不会自动上传其他录音。"
         a.addButton(withTitle: "上传并识别")
-        a.addButton(withTitle: "取消")
+        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
         return a.runModal() == .alertFirstButtonReturn
     }
@@ -394,7 +417,8 @@ final class AppModel {
         a.alertStyle = .warning
         let go = a.addButton(withTitle: "继续重新转写")
         go.hasDestructiveAction = true
-        a.addButton(withTitle: "取消")
+        go.keyEquivalent = ""                        // 回车不触发，要点按钮
+        a.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
         return a.runModal() == .alertFirstButtonReturn
     }
@@ -457,7 +481,7 @@ final class AppModel {
         alert.messageText = "用 \(p.label) 整理这条录音？"
         alert.informativeText = "会把这条录音的全部文字发送给 \(p.label)（云端）来整理通顺、写要点和待办。只发这一条，不会自动发送其他录音。"
         alert.addButton(withTitle: "整理")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
         alert.showsSuppressionButton = true
         alert.suppressionButton?.title = "以后不再提示"
         NSApp.activate(ignoringOtherApps: true)
@@ -521,7 +545,8 @@ final class AppModel {
         alert.alertStyle = .warning
         let delete = alert.addButton(withTitle: "删除")
         delete.hasDestructiveAction = true
-        alert.addButton(withTitle: "取消")
+        delete.keyEquivalent = ""
+        alert.addButton(withTitle: "取消").keyEquivalent = "\u{1b}"
         NSApp.activate(ignoringOtherApps: true)
         return alert.runModal() == .alertFirstButtonReturn
     }

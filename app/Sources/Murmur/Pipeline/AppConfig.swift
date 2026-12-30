@@ -102,6 +102,16 @@ struct AppConfig {
         set { raw["hotkey_enabled"] = newValue }
     }
 
+    /// 会议软件 / 浏览器用麦时弹窗提醒录音（默认开）
+    var micPromptEnabled: Bool {
+        get { raw["mic_prompt_enabled"] as? Bool ?? true }
+        set { raw["mic_prompt_enabled"] = newValue }
+    }
+
+    /// 提醒白名单微调，只在 config.json 里改：bundle id（含它的子标识）
+    var micPromptIgnoredApps: [String] { raw["mic_prompt_ignored_apps"] as? [String] ?? [] }
+    var micPromptExtraApps: [String] { raw["mic_prompt_extra_apps"] as? [String] ?? [] }
+
     /// 第一次「用 Claude 整理」时确认过「文字会发给 Claude」，以后不再问
     var cleanupConfirmed: Bool {
         get { raw["cleanup_confirmed"] as? Bool ?? false }
