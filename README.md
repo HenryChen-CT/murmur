@@ -56,10 +56,10 @@
 
 ### 官方发行包（推荐，支持应用内一键更新）
 
-从 [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) 下载最新预编译包（当前 `v0.2.2`）并校验 `SHA256SUMS.txt`：
+从 [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) 下载最新预编译包（当前 `v0.3.0`）并校验 `SHA256SUMS.txt`：
 
 ```bash
-VERSION=0.2.2
+VERSION=0.3.0
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 ditto -x -k "Murmur-${VERSION}-arm64.app.zip" /Applications/
 ```
@@ -94,7 +94,7 @@ codesign --verify --strict /Applications/Murmur.app
 <summary>从旧版（0.1 源码安装）平滑过渡到 Release 一键更新</summary>
 
 1. 结束当前录音并退出旧版 Murmur（录音数据库、声纹与配置保存在 `~/Library/Application Support/Murmur/`，不会丢失）。
-2. 从 [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) 下载最新 `Murmur-0.2.2-arm64.app.zip` 解压替换 `/Applications/Murmur.app`（或在设置里点「检查更新」；0.1 早期版缺少 `update-manifest.json` 时的首次提示属正常）。
+2. 从 [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) 下载最新 `Murmur-0.3.0-arm64.app.zip` 解压替换 `/Applications/Murmur.app`（或在设置里点「检查更新」；0.1 早期版缺少 `update-manifest.json` 时的首次提示属正常）。
 3. 打开新版后，后续升级可直接在设置页一键完成。
 
 </details>

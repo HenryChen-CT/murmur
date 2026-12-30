@@ -56,10 +56,10 @@ Press **⌘⇧R** to stop recording: Murmur separates speakers and writes a time
 
 ### Official Release Package (Recommended — supports in-app updates)
 
-Download the latest prebuilt archive (`v0.2.2`) from [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) and verify against `SHA256SUMS.txt`:
+Download the latest prebuilt archive (`v0.3.0`) from [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) and verify against `SHA256SUMS.txt`:
 
 ```bash
-VERSION=0.2.2
+VERSION=0.3.0
 shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 ditto -x -k "Murmur-${VERSION}-arm64.app.zip" /Applications/
 ```
@@ -94,7 +94,7 @@ codesign --verify --strict /Applications/Murmur.app
 <summary>Upgrading from an older 0.1 source install to Release updates</summary>
 
 1. Stop any active recording and quit the old Murmur app (your database, voiceprints, and config in `~/Library/Application Support/Murmur/` are preserved).
-2. Download `Murmur-0.2.2-arm64.app.zip` from [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) and replace `/Applications/Murmur.app` (or trigger "Check for Updates" in Settings; a first-time notice about missing `update-manifest.json` on 0.1 builds is expected).
+2. Download `Murmur-0.3.0-arm64.app.zip` from [GitHub Releases](https://github.com/HenryChen-CT/murmur/releases) and replace `/Applications/Murmur.app` (or trigger "Check for Updates" in Settings; a first-time notice about missing `update-manifest.json` on 0.1 builds is expected).
 3. Future releases can be installed in one click from Settings.
 
 </details>
